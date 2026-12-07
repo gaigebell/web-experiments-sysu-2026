@@ -1,0 +1,3 @@
+# CoMesh communication milestone: Python standard library only.
+# No third-party packages are required at this stage.
+# Add and pin model dependencies separately when the compute layer is introduced.
