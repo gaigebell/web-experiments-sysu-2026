@@ -4,6 +4,7 @@ import hashlib
 import struct
 import time
 import uuid
+from collections.abc import Callable
 
 from ..communicate_layer.protocol import MAX_PAYLOAD, Frame, ProtocolError
 from ..communicate_layer.topology import stage_chain
@@ -35,12 +36,14 @@ def _trace(frame: Frame, expected: list[str]) -> None:
         raise ProtocolError(f"Unexpected route: expected {expected}, got {frame.header.get('trace')}.")
 
 
-def _control_ring(net: Network, kind: str, run_id: str | None, step: int,
-                  **metadata) -> Frame:
+def control_ring(net: Network, kind: str, run_id: str | None, step: int,
+                 *, read_setup: Callable[[Frame], dict] | None = None, **metadata) -> Frame:
     """控制消息绕整个阶段链返回 P，才证明所有阶段都处理了这条消息。"""
     ring = ["P", *stage_chain(net.links), "P"]
     timeout = net.remaining_startup() if kind == "NETWORK_READY" else net.io_timeout
     if net.role == "P":
+        if run_id is None:
+            raise ValueError("P must specify a run ID for control messages.")
         net.channels[ring[1]].send(kind, run_id, step, trace=["P"], **metadata)
         frame = net.channels[ring[-2]].receive(kind, run_id, step, timeout=timeout)
         _trace(frame, ring[:-1])
@@ -51,9 +54,8 @@ def _control_ring(net: Network, kind: str, run_id: str | None, step: int,
         index = ring.index(net.role)
         frame = net.channels[ring[index - 1]].receive(kind, run_id, step, timeout=timeout)
         _trace(frame, ring[:index])
-        if kind == "START":
-            _, rounds, size = _session(frame)
-            metadata = {"rounds": rounds, "payload_bytes": size}
+        if read_setup is not None:
+            metadata = read_setup(frame)
         net.channels[ring[index + 1]].send(
             kind, frame.header["run_id"], step, trace=[*frame.header["trace"], net.role], **metadata)
     net.log.emit("control_complete", message_type=kind, run_id=frame.header["run_id"], step_id=step)
@@ -119,30 +121,35 @@ def _run_a(net: Network, rounds: int, size: int) -> dict:
 
 
 def _run_p(net: Network) -> dict:
-    _control_ring(net, "NETWORK_READY", "startup", 0)
+    control_ring(net, "NETWORK_READY", "startup", 0)
     net.channels["A"].send("READY", "startup", 0)
     run_id, rounds, size = _session(net.channels["A"].receive("START", None, 0))
-    _control_ring(net, "START", run_id, 0, rounds=rounds, payload_bytes=size)
+    control_ring(net, "START", run_id, 0, rounds=rounds, payload_bytes=size)
     net.channels["A"].send("STARTED", run_id, 0, rounds=rounds, payload_bytes=size)
     for step in range(1, rounds + 1):
         for direction, route in probe_routes(stage_chain(net.links)).items():
             _relay(net, "A", route[2], run_id, step, direction, ["A"], size)
             _relay(net, route[-3], "A", run_id, step, direction, route[:-2], size, result=True)
     net.channels["A"].receive("STOP", run_id, rounds + 1)
-    _control_ring(net, "STOP", run_id, rounds + 1)
+    control_ring(net, "STOP", run_id, rounds + 1)
     net.channels["A"].send("STOPPED", run_id, rounds + 1)
     return {"run_id": run_id, "rounds": rounds, "payload_bytes": size}
 
 
+def _probe_setup(frame: Frame) -> dict:
+    _, rounds, size = _session(frame)
+    return {"rounds": rounds, "payload_bytes": size}
+
+
 def _run_worker(net: Network) -> dict:
-    _control_ring(net, "NETWORK_READY", "startup", 0)
-    run_id, rounds, size = _session(_control_ring(net, "START", None, 0))
+    control_ring(net, "NETWORK_READY", "startup", 0)
+    run_id, rounds, size = _session(control_ring(net, "START", None, 0, read_setup=_probe_setup))
     for step in range(1, rounds + 1):
         for direction, route in probe_routes(stage_chain(net.links)).items():
             index = route.index(net.role)
             _relay(net, route[index - 1], route[index + 1], run_id, step,
                    direction, route[:index], size)
-    _control_ring(net, "STOP", run_id, rounds + 1)
+    control_ring(net, "STOP", run_id, rounds + 1)
     return {"run_id": run_id, "rounds": rounds, "payload_bytes": size}
 
 

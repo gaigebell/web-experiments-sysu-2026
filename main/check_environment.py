@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def _source_fingerprint() -> str:
     digest = hashlib.sha256()
-    for path in sorted([*ROOT.glob("comesh/**/*.py"), *ROOT.glob("main/**/*.py")]):
+    for path in sorted([*ROOT.glob("comesh/**/*.py"), *ROOT.glob("main/**/*.py"),
+                        *ROOT.glob("sine_mlp/*.py")]):
         digest.update(path.relative_to(ROOT).as_posix().encode("utf-8"))
         # 不同复制工具可能转换 CRLF/LF，统一换行后再比较源代码。
         digest.update(path.read_text(encoding="utf-8").replace("\r\n", "\n").encode("utf-8"))

@@ -1,5 +1,8 @@
 __pycache__/
 *.py[cod]
 .venv/
+.venv-training/
 artifacts/
 logs/
+results/
+wheelhouse/

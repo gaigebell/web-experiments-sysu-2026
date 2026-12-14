@@ -1,5 +1,7 @@
 # CoMesh：Windows 四机部署与验证
 
+本文用于单独验证四节点 TCP 探测。A/P/B/C/D 的训练部署见 [五机训练手册](five_pc_training.md)。
+
 ## 1. 设备分工和接线
 
 四台 Windows 包含本机。本机 A、另外三台 P/B/C 各运行一个独立角色，不使用虚拟机，暂不加入 D。
@@ -61,7 +63,7 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -B -m main.check_environment --require-venv
 ```
 
-**当前 requirements.txt 无第三方依赖，通信只使用标准库。** 不需要 torch、numpy、pytest、pyzmq、grpcio，不需要 pip install .，也不需要为本阶段升级 pip。--no-index 保证依赖检查不访问包索引。以后接入计算层时再新增并锁定计算依赖，当前环境不代表已经支持训练。
+**当前 requirements.txt 无第三方依赖，通信只使用标准库。** 不需要 torch、numpy、pytest、pyzmq、grpcio，不需要 pip install .，也不需要为本阶段升级 pip。--no-index 保证依赖检查不访问包索引。训练依赖另见 `requirements-training.txt` 和 [五机手册](five_pc_training.md)，安装在独立的 `.venv-training` 中；本节的通信环境不代表已经支持训练。
 
 后续直接调用 .venv 的 python.exe，无需运行 Activate.ps1，也避免选错系统/Conda 解释器。[PyPA 环境安装指南](https://packaging.python.org/en/latest/guides/installing-using-pip-and-virtual-environments/)
 
@@ -80,7 +82,7 @@ py -3.13 -m venv .venv
 
 - 环境 status=passed、is_venv=true，解释器路径属于本仓库 .venv。
 - 四台 Python 补丁版本一致，source_sha256 一致；同一 profile 下 config_sha256 一致。
-- pip check 无损坏依赖，23 项测试通过。
+- pip check 无损坏依赖，23 项通信测试通过；未安装训练依赖时，额外的训练集成测试应显示跳过。
 - 本地摘要 roles=[A,P,B,C]、connections=4、verified_roundtrips=6，四个退出码均为 0。
 - logs_retained=false、logs_dir=null；默认不遗留 artifacts。
 

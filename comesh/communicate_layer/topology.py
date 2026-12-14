@@ -8,6 +8,7 @@ from pathlib import Path
 WORKER_ROLES = tuple("BCDEFG")
 ROLES = frozenset({"A", "P", *WORKER_ROLES})
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "profiles.json"
+TRAINING_CONFIG_PATH = CONFIG_PATH.with_name("training_profiles.json")
 
 
 @dataclass(frozen=True)

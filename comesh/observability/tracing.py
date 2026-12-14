@@ -8,8 +8,9 @@ from pathlib import Path
 
 
 class EventLog:
-    def __init__(self, role: str, path: Path | None = None):
+    def __init__(self, role: str, path: Path | None = None, *, trace_frames: bool = True):
         self.role = role
+        self.trace_frames = trace_frames
         self.started = time.monotonic()
         self.lock = threading.Lock()
         if path is not None:

@@ -15,6 +15,9 @@ from .protocol import Frame, ProtocolError, VERSION, recv_frame, send_frame
 from .topology import Link
 from ..observability.tracing import EventLog
 
+TENSOR_MESSAGES = frozenset({"PROBE", "PROBE_RESULT", "TRAIN_BATCH", "TEST_INPUT",
+                             "ACTIVATION", "GRADIENT", "PREDICTION"})
+
 
 class Channel:
     """一个相邻角色对应一条全双工连接；此类不负责训练或自动重放。"""
@@ -34,8 +37,9 @@ class Channel:
         size = send_frame(self.sock, header, payload)
         self.sent_frames += 1
         self.sent_bytes += size
-        self.log.emit("frame_sent", peer=self.peer, message_type=kind, run_id=run_id,
-                      step_id=step_id, payload_bytes=len(payload), wire_bytes=size)
+        if getattr(self.log, "trace_frames", True):
+            self.log.emit("frame_sent", peer=self.peer, message_type=kind, run_id=run_id,
+                          step_id=step_id, payload_bytes=len(payload), wire_bytes=size)
 
     def receive(self, kind: str, run_id: str | None, step_id: int,
                 *, timeout: float | None = None) -> Frame:
@@ -48,13 +52,14 @@ class Channel:
             if frame.header[field] != value:
                 raise ProtocolError(f"{self.role} <- {self.peer}: expected {field}={value!r}, "
                                     f"got {frame.header[field]!r}.")
-        if kind not in {"PROBE", "PROBE_RESULT"} and frame.payload:
+        if kind not in TENSOR_MESSAGES and frame.payload:
             raise ProtocolError(f"Control message {kind} must not carry a payload.")
         self.received_frames += 1
         self.received_bytes += frame.wire_bytes
-        self.log.emit("frame_received", peer=self.peer, message_type=kind,
-                      run_id=frame.header["run_id"], step_id=step_id,
-                      payload_bytes=len(frame.payload), wire_bytes=frame.wire_bytes)
+        if getattr(self.log, "trace_frames", True):
+            self.log.emit("frame_received", peer=self.peer, message_type=kind,
+                          run_id=frame.header["run_id"], step_id=step_id,
+                          payload_bytes=len(frame.payload), wire_bytes=frame.wire_bytes)
         return frame
 
     def stats(self) -> dict[str, int]:
